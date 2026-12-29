@@ -204,6 +204,19 @@ class Fetch
         \curl_setopt($ch, \CURLOPT_SSL_VERIFYPEER, $this->verifySsl);
         \curl_setopt($ch, \CURLOPT_SSL_VERIFYHOST, $this->verifySsl ? 2 : 0);
 
+        if ($this->body !== null) {
+            if (\is_array($this->body) || \is_object($this->body)) {
+                $encodedBody = \json_encode($this->body);
+                if (\json_last_error() === \JSON_ERROR_NONE) {
+                    $this->body = $encodedBody;
+                    if (!isset(\array_change_key_case($this->headers)['content-type'])) {
+                        $this->header('Content-Type', 'application/json');
+                    }
+                }
+            }
+            \curl_setopt($ch, \CURLOPT_POSTFIELDS, $this->body);
+        }
+
         $headerStrings = [];
         foreach ($this->headers as $name => $value) {
             $headerStrings[] = "{$name}: {$value}";
@@ -211,19 +224,6 @@ class Fetch
 
         if ($headerStrings !== []) {
             \curl_setopt($ch, \CURLOPT_HTTPHEADER, $headerStrings);
-        }
-
-        if ($this->body !== null) {
-            if (\is_array($this->body) || \is_object($this->body)) {
-                $encodedBody = \json_encode($this->body);
-                if (\json_last_error() === \JSON_ERROR_NONE) {
-                    $this->body = $encodedBody;
-                    if (!isset($this->headers['Content-Type'])) {
-                        $this->header('Content-Type', 'application/json');
-                    }
-                }
-            }
-            \curl_setopt($ch, \CURLOPT_POSTFIELDS, $this->body);
         }
 
         foreach ($this->curlOptions as $opt => $val) {
@@ -236,7 +236,6 @@ class Fetch
         $this->lastErrorNo = \curl_errno($ch);
 
         if ($response === false || $this->lastErrorNo !== \CURLE_OK) {
-            \curl_close($ch);
             if ($this->onError !== null) {
                 $errorResponse = ($this->onError)($this, $this->lastError, $this->lastErrorNo);
                 if ($errorResponse instanceof Response) {
@@ -250,8 +249,6 @@ class Fetch
         $rawHeaders = \substr($response, 0, $headerSize);
         $bodyContent = \substr($response, $headerSize);
         $statusCode = $this->lastInfo['http_code'];
-
-        \curl_close($ch);
 
         $headers = $this->parseHeaders($rawHeaders);
         $responseObj = new Response($bodyContent, $statusCode, $headers);

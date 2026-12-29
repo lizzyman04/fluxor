@@ -2,6 +2,26 @@
 
 All notable changes to Fluxor Core will be documented in this file.
 
+## [2.0.1] - 2026-12-29
+
+### Security
+- `Request::validateCsrf()` accepts the `_token` field rendered by `View::csrfField()`; previously the two never matched. Non-string tokens are rejected instead of raising a `TypeError`.
+- `Flow::cors()` policies are now enforced, on both requests and preflights. They were registered after the global policy had already been applied, so route restrictions had no effect.
+- Stack traces from route handlers are shown only when the environment is `development` **and** `debug` is on.
+- The bundled error page escapes its message.
+
+### Fixed
+- CORS with several allowed origins returns the matching origin (plus `Vary: Origin`) instead of an invalid comma-separated list. Same-origin requests are no longer rejected by an allowlist.
+- Unhandled exceptions (5xx) are always written to the PHP error log, including in production.
+- `Fetch` sends `Content-Type: application/json` when given an array body.
+- A scalar JSON request body no longer causes a 500.
+- `Response::download()` responds 404 for a missing file and escapes the file name, including non-ASCII names.
+- JSON responses containing invalid UTF-8 replace the bad bytes instead of sending an empty body; data that cannot be encoded produces a logged 500.
+- `abort()` renders the bundled error page instead of plain text.
+
+### Added
+- `Request::header()` reads a header by name, ignoring case.
+
 ## [2.0.0] - 2026-06-18
 
 ### Changed

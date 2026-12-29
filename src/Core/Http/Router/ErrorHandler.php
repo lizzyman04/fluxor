@@ -3,6 +3,7 @@
 namespace Fluxor\Core\Http\Router;
 
 use Fluxor\Core\App;
+use Fluxor\Core\App\ExceptionHandler;
 use Fluxor\Core\View;
 use Fluxor\Core\Http\Request;
 use Fluxor\Core\Http\Response;
@@ -79,6 +80,10 @@ class ErrorHandler
 
         if ($statusCode < 400 || $statusCode > 599) {
             $statusCode = HttpStatusCode::INTERNAL_SERVER_ERROR;
+        }
+
+        if ($statusCode >= 500) {
+            ExceptionHandler::report($e);
         }
 
         $errorType = $this->getErrorTypeFromStatusCode($statusCode);

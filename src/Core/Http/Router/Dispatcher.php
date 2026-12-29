@@ -16,7 +16,10 @@ class Dispatcher
         $this->request = $request;
     }
 
-    public function dispatch(array $routeInfo): Response
+    /**
+     * Include the route file, registering its Flow handlers, without running them.
+     */
+    public function load(array $routeInfo): mixed
     {
         Flow::clear();
 
@@ -25,9 +28,23 @@ class Dispatcher
 
         Flow::setCurrentFile($routeInfo['file']);
 
-        $result = (static function (string $file, Request $request) {
+        return (static function (string $file, Request $request) {
             return include $file;
         })($routeInfo['file'], $this->request);
+    }
+
+    /**
+     * @param (callable(): ?Response)|null $afterLoad Runs between loading the
+     *        route file and executing its handler; a Response short-circuits.
+     */
+    public function dispatch(array $routeInfo, ?callable $afterLoad = null): Response
+    {
+        $result = $this->load($routeInfo);
+
+        $early = $afterLoad !== null ? $afterLoad() : null;
+        if ($early !== null) {
+            return $early;
+        }
 
         if ($result === 1 || $result === null) {
             $flowResponse = Flow::execute($this->request);

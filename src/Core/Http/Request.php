@@ -97,6 +97,19 @@ class Request
         return null;
     }
 
+    /**
+     * Read a request header by name, ignoring case.
+     */
+    public function header(string $name, ?string $default = null): ?string
+    {
+        foreach ($this->headers ?? [] as $key => $value) {
+            if (\strcasecmp((string) $key, $name) === 0) {
+                return (string) $value;
+            }
+        }
+        return $default;
+    }
+
     public function isJson(): bool
     {
         $contentType = $this->headers['Content-Type'] ?? $this->headers['content-type'] ?? '';
@@ -145,15 +158,18 @@ class Request
 
     public function validateCsrf(): bool
     {
-        $token = $this->input('csrf_token') ??
-            $this->headers['X-CSRF-TOKEN'] ??
-            $this->headers['x-csrf-token'] ??
-            $this->headers['X-XSRF-TOKEN'] ??
-            $this->headers['x-xsrf-token'] ?? '';
+        // "_token" is the field View::csrfField() renders.
+        $token = $this->input('_token')
+            ?? $this->input('csrf_token')
+            ?? $this->header('X-CSRF-TOKEN')
+            ?? $this->header('X-XSRF-TOKEN');
 
         $sessionToken = $this->session('csrf_token');
 
-        return $sessionToken && \hash_equals($sessionToken, $token);
+        return \is_string($token)
+            && \is_string($sessionToken)
+            && $sessionToken !== ''
+            && \hash_equals($sessionToken, $token);
     }
 
     public function isAuthenticated(): bool
