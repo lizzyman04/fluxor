@@ -23,7 +23,8 @@ class Flow
     private static ?string $viewsPath = null;
     private static ?string $currentFile = null;
 
-    private const ERROR_TYPE_MAP = [
+    /** @internal File names recognised as error handlers, and their status. */
+    public const ERROR_TYPE_MAP = [
         'bad-request'        => HttpStatusCode::BAD_REQUEST,
         'unauthorized'       => HttpStatusCode::UNAUTHORIZED,
         'payment-required'   => HttpStatusCode::PAYMENT_REQUIRED,
@@ -202,6 +203,12 @@ class Flow
         $method   = $request->method;
         $path     = $request->path;
         $exactKey = self::buildKey($method, $path);
+
+        // HEAD falls back to the GET handler; PHP discards the body.
+        if ($method === 'HEAD' && !\in_array('HEAD', \array_column(self::$handlers, 'method'), true)) {
+            $method   = 'GET';
+            $exactKey = self::buildKey($method, $path);
+        }
 
         if (isset(self::$handlers[$exactKey])) {
             return self::$handlers[$exactKey]['handler'];
@@ -504,29 +511,40 @@ class Flow
 
     public static function route(string $name, array $params = []): string
     {
+        $pattern = self::patternForName($name);
+
+        if ($pattern === null) {
+            throw new AppException("Route '{$name}' not found");
+        }
+
+        foreach ($params as $key => $value) {
+            $pattern = \str_replace(['{' . $key . '}', '{' . $key . ':*}'], (string) $value, $pattern);
+        }
+
+        return App::getInstance()->getBaseUrl() . \ltrim($pattern, '/');
+    }
+
+    /**
+     * Look the name up in the current route file, then in every other one.
+     */
+    private static function patternForName(string $name): ?string
+    {
         foreach (self::$handlers as $handler) {
             if (($handler['name'] ?? null) === $name) {
-                $pattern = $handler['pattern'] ?? '';
-
-                foreach ($params as $key => $value) {
-                    $pattern = \str_replace('{' . $key . '}', $value, $pattern);
-                }
-
-                return App::getInstance()->getBaseUrl() . \ltrim($pattern, '/');
+                return $handler['pattern'];
             }
         }
 
-        throw new AppException("Route '{$name}' not found");
+        try {
+            return App::getInstance()?->getRouter()->patternForName($name);
+        } catch (AppException) {
+            return null; // Application not booted yet.
+        }
     }
 
     public static function hasRoute(string $name): bool
     {
-        foreach (self::$handlers as $handler) {
-            if (($handler['name'] ?? null) === $name) {
-                return true;
-            }
-        }
-        return false;
+        return self::patternForName($name) !== null;
     }
 
     public static function hasHandlers(): bool
