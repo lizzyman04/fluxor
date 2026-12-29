@@ -17,6 +17,7 @@ class View
     private static array $extendedLayouts = [];
     private static ?App $app = null;
     private static array $currentData = [];
+    private static int $renderDepth = 0;
 
     public static function init(?App $app = null): void
     {
@@ -52,6 +53,10 @@ class View
 
     public static function render(string $view, array $data = []): string
     {
+        $sections = self::$sections;
+        $stacks   = self::$stacks;
+        self::$renderDepth++;
+
         try {
             $viewFile = self::resolveViewPath($view);
             $allData = [...self::$shared, ...self::$currentData, ...$data];
@@ -92,6 +97,12 @@ class View
             }
             \error_log("[Fluxor View Error] {$e->getMessage()} in {$e->getFile()}:{$e->getLine()}");
             return '<h1>View Error</h1><p>Something went wrong rendering the view.</p>';
+        } finally {
+            // What a page defines must not leak into the next page rendered.
+            if (--self::$renderDepth === 0) {
+                self::$sections = $sections;
+                self::$stacks   = $stacks;
+            }
         }
     }
 
@@ -102,13 +113,19 @@ class View
      */
     private static function capture(string $__file, array $__data): string
     {
+        $__level = \ob_get_level();
+        $__section = [self::$currentSection, self::$sectionStarted];
         \extract($__data, EXTR_SKIP);
 
         \ob_start();
         try {
             include $__file;
         } catch (\Throwable $e) {
-            \ob_end_clean();
+            // Also drop the buffer of a section the view left open.
+            while (\ob_get_level() > $__level) {
+                \ob_end_clean();
+            }
+            [self::$currentSection, self::$sectionStarted] = $__section;
             throw $e;
         }
 

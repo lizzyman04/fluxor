@@ -33,7 +33,7 @@ class Str
      */
     public function upper(): self
     {
-        $this->value = \strtoupper($this->value);
+        $this->value = \mb_strtoupper($this->value, 'UTF-8');
         return $this;
     }
 
@@ -42,7 +42,7 @@ class Str
      */
     public function lower(): self
     {
-        $this->value = \strtolower($this->value);
+        $this->value = \mb_strtolower($this->value, 'UTF-8');
         return $this;
     }
 

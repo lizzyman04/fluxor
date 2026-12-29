@@ -222,8 +222,8 @@ class Request
 
     public function bearerToken(): ?string
     {
-        $header = $this->headers['Authorization'] ?? $this->headers['authorization'] ?? '';
-        if (\str_starts_with($header, 'Bearer ')) {
+        $header = $this->header('Authorization', '');
+        if (\stripos($header, 'Bearer ') === 0) {
             return \substr($header, 7);
         }
         return null;
@@ -244,25 +244,37 @@ class Request
 
     public function isJson(): bool
     {
-        $contentType = $this->headers['Content-Type'] ?? $this->headers['content-type'] ?? '';
-        return \str_contains($contentType, 'application/json');
+        $contentType = $this->header('Content-Type', '');
+        return \str_contains(\strtolower($contentType), 'application/json');
     }
 
     public function wantsJson(): bool
     {
-        return $this->isJson() || \in_array('application/json', $this->getAcceptableContentTypes());
+        return $this->isJson() || $this->accepts('application/json');
     }
 
     public function expectsHtml(): bool
     {
-        return \in_array('text/html', $this->getAcceptableContentTypes()) ||
-            \in_array('*/*', $this->getAcceptableContentTypes());
+        return $this->accepts('text/html') || $this->accepts('*/*');
+    }
+
+    /**
+     * Whether the Accept header lists the type, whatever its parameters (";q=0.9").
+     */
+    private function accepts(string $type): bool
+    {
+        foreach ($this->getAcceptableContentTypes() as $accepted) {
+            if (\strtolower(\trim(\explode(';', $accepted)[0])) === $type) {
+                return true;
+            }
+        }
+        return false;
     }
 
     public function getAcceptableContentTypes(): array
     {
         if ($this->acceptableContentTypes === null) {
-            $accept = $this->headers['Accept'] ?? $this->headers['accept'] ?? '*/*';
+            $accept = $this->header('Accept', '*/*');
             $this->acceptableContentTypes = \array_map('trim', \explode(',', $accept));
         }
         return $this->acceptableContentTypes;

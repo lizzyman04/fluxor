@@ -128,6 +128,7 @@ class Fetch
         $body = '';
 
         foreach ($fields as $name => $value) {
+            $name = self::escapeMultipart((string) $name);
             $body .= "--{$boundary}\r\n";
             $body .= "Content-Disposition: form-data; name=\"{$name}\"\r\n\r\n";
             $body .= (string) $value . "\r\n";
@@ -136,11 +137,14 @@ class Fetch
         foreach ($files as $name => $fileInfo) {
             $filePath = $fileInfo['path'] ?? $fileInfo[0] ?? '';
             $filename = $fileInfo['filename'] ?? $fileInfo[1] ?? \basename($filePath);
-            $mime = $fileInfo['mime'] ?? $fileInfo[2] ?? (mime_content_type($filePath) ?: 'application/octet-stream');
 
             if (!\is_file($filePath)) {
                 throw new InvalidArgumentException("File not found: {$filePath}");
             }
+
+            $mime = $fileInfo['mime'] ?? $fileInfo[2] ?? (mime_content_type($filePath) ?: 'application/octet-stream');
+            $name = self::escapeMultipart((string) $name);
+            $filename = self::escapeMultipart((string) $filename);
 
             $content = \file_get_contents($filePath);
             $body .= "--{$boundary}\r\n";
@@ -152,6 +156,14 @@ class Fetch
         $body .= "--{$boundary}--\r\n";
         $this->body = $body;
         return $this;
+    }
+
+    /**
+     * Encode the characters that could end a quoted name, as browsers do.
+     */
+    private static function escapeMultipart(string $name): string
+    {
+        return \strtr($name, ['"' => '%22', "\r" => '%0D', "\n" => '%0A']);
     }
 
     public function timeout(int $seconds): self
@@ -196,6 +208,8 @@ class Fetch
 
         \curl_setopt($ch, \CURLOPT_URL, $finalUrl);
         \curl_setopt($ch, \CURLOPT_CUSTOMREQUEST, $this->method);
+        // Without this, curl waits for a body that a HEAD response never has.
+        \curl_setopt($ch, \CURLOPT_NOBODY, $this->method === 'HEAD');
         \curl_setopt($ch, \CURLOPT_RETURNTRANSFER, true);
         \curl_setopt($ch, \CURLOPT_HEADER, true);
         \curl_setopt($ch, \CURLOPT_TIMEOUT, $this->timeout);
@@ -296,7 +310,9 @@ class Fetch
     private function parseHeaders(string $rawHeaders): array
     {
         $headers = [];
-        $lines = \explode("\r\n", $rawHeaders);
+        // Redirects and "100 Continue" add a block each; the last one is the answer.
+        $blocks = \explode("\r\n\r\n", \rtrim($rawHeaders));
+        $lines = \explode("\r\n", \end($blocks));
 
         foreach ($lines as $line) {
             $colonPos = \strpos($line, ':');
