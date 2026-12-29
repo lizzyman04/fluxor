@@ -2,7 +2,7 @@
 
 All notable changes to Fluxor Core will be documented in this file.
 
-## [Unreleased]
+## [2.1.1] - 2026-12-29
 
 ### Fixed
 - `View`: rendering the same page twice returned an empty layout body, and sections and stacks leaked into the next page rendered. An error inside a section no longer makes later renders, such as an error page, fail.
