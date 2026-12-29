@@ -36,7 +36,8 @@
             "Fluxor\\": "src/"
         },
         "files": [
-            "src/Helpers/Functions.php"
+            "src/Helpers/Functions.php",
+            "src/Support/Helpers.php"
         ]
     },
     "autoload-dev": {

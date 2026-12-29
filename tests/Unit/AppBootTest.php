@@ -4,6 +4,7 @@ namespace Fluxor\Tests\Unit;
 
 use Fluxor\Core\App;
 use Fluxor\Core\App\Config;
+use Fluxor\Core\Http\Request;
 use Fluxor\Core\Http\Router;
 use Fluxor\Core\View;
 use Fluxor\Exceptions\AppException;
@@ -92,6 +93,16 @@ class AppBootTest extends TestCase
 
         $this->assertSame($app, $app->boot());
         $this->assertSame($app, $app->boot());
+    }
+
+    public function testRouteCacheIsSkippedOnlyInDevelopment(): void
+    {
+        foreach (["development" => 0, "production" => 1] as $environment => $expected) {
+            $app = $this->makeApp()->setConfig(["environment" => $environment])->boot();
+            $app->getRouter()->resolve(new Request(["method" => "GET", "path" => "/about"]));
+
+            $this->assertCount($expected, \glob($this->basePath . "/storage/cache/file_router_*.php"), $environment);
+        }
     }
 
     private function removeDir(string $dir): void

@@ -30,6 +30,81 @@ class Request
         }
     }
 
+    /**
+     * Build the request from PHP's superglobals.
+     *
+     * @param string $methodField Form field that lets a POST act as PUT, PATCH
+     *                            or DELETE (see View::method()).
+     */
+    public static function fromGlobals(string $baseUrl = '', string $methodField = '_method'): self
+    {
+        $method = \strtoupper($_SERVER['REQUEST_METHOD'] ?? 'GET');
+        $override = $_POST[$methodField] ?? null;
+
+        if ($method === 'POST' && \is_string($override)) {
+            $override = \strtoupper($override);
+            if (\in_array($override, ['PUT', 'PATCH', 'DELETE'], true)) {
+                $method = $override;
+            }
+        }
+
+        return new self([
+            'method'    => $method,
+            'path'      => self::pathFromGlobals($baseUrl),
+            'query'     => $_GET,
+            'body'      => $_POST,
+            'json'      => self::jsonFromInput(),
+            'headers'   => self::headersFromGlobals(),
+            'cookies'   => $_COOKIE,
+            'files'     => $_FILES,
+            'server'    => $_SERVER,
+            'ip'        => $_SERVER['REMOTE_ADDR'] ?? '',
+            'userAgent' => $_SERVER['HTTP_USER_AGENT'] ?? '',
+            'secure'    => !empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off',
+        ]);
+    }
+
+    private static function pathFromGlobals(string $baseUrl): string
+    {
+        $url = \parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?: '/';
+        $basePath = \parse_url($baseUrl, PHP_URL_PATH) ?: '';
+
+        if ($basePath !== '' && \str_starts_with($url, $basePath)) {
+            $url = \substr($url, \strlen($basePath));
+        }
+
+        if ($url === '/public' || \str_starts_with($url, '/public/')) {
+            $url = \substr($url, 7);
+        }
+
+        return '/' . \trim($url, '/');
+    }
+
+    private static function jsonFromInput(): array
+    {
+        $json = \json_decode((string) \file_get_contents('php://input'), true);
+
+        // Scalar documents (5, "x", null) are valid JSON but not a field map.
+        return \is_array($json) ? $json : [];
+    }
+
+    private static function headersFromGlobals(): array
+    {
+        if (\function_exists('getallheaders')) {
+            return \getallheaders();
+        }
+
+        $headers = [];
+        foreach ($_SERVER as $name => $value) {
+            if (\str_starts_with($name, 'HTTP_')) {
+                $key = \str_replace(' ', '-', \ucwords(\strtolower(\str_replace('_', ' ', \substr($name, 5)))));
+                $headers[$key] = $value;
+            }
+        }
+
+        return $headers;
+    }
+
     public function setParams(array $params): void
     {
         $this->params = $params;

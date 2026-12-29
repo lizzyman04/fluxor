@@ -5,8 +5,8 @@ namespace Fluxor\Core\Http;
 use Fluxor\Core\App;
 use Fluxor\Core\Http\Router\Dispatcher;
 use Fluxor\Core\Http\Router\ErrorHandler;
+use Fluxor\Core\Http\Router\RouteMethodExtractor;
 use FileRouter\FileRouter;
-use FileRouter\Extractor\FlowMethodExtractor;
 
 class Router
 {
@@ -16,6 +16,9 @@ class Router
     private FileRouter $fileRouter;
     private ErrorHandler $errorHandler;
     private ?Cors $cors = null;
+
+    /** @var array<string,string>|null */
+    private ?array $routeNames = null;
 
     public function __construct(string $basePath = '', string $baseUrl = '')
     {
@@ -29,10 +32,9 @@ class Router
         $viewsPath ??= $this->basePath . '/src/Views';
 
         // Route matching is delegated to the standalone lizzyman04/file-router
-        // package. The FlowMethodExtractor keeps Fluxor's Flow::METHOD() route
-        // files working unchanged; Flow dispatch still happens in Dispatcher.
+        // package; Flow dispatch still happens in Dispatcher.
         $this->fileRouter = new FileRouter($routerPath, [
-            'methodExtractor' => new FlowMethodExtractor(),
+            'methodExtractor' => new RouteMethodExtractor(),
             'cacheDir' => $cacheDir,
         ]);
 
@@ -89,7 +91,7 @@ class Router
 
     public function dispatch(?Request $request = null): void
     {
-        $request = $request ?? $this->createRequest();
+        $request ??= Request::fromGlobals($this->baseUrl);
 
         $middlewareResponse = $this->runMiddlewares($request);
         if ($middlewareResponse !== null) {
@@ -170,46 +172,6 @@ class Router
             && \str_contains((string) \file_get_contents($file), 'Flow::cors');
     }
 
-    private function createRequest(): Request
-    {
-        return new Request([
-            'method' => $_SERVER['REQUEST_METHOD'] ?? 'GET',
-            'path' => $this->extractUrl(),
-            'query' => $_GET,
-            'body' => $_POST,
-            'json' => $this->getJsonBody(),
-            'headers' => $this->getAllHeaders(),
-            'cookies' => $_COOKIE,
-            'files' => $_FILES,
-            'server' => $_SERVER,
-            'ip' => $_SERVER['REMOTE_ADDR'] ?? '',
-            'userAgent' => $_SERVER['HTTP_USER_AGENT'] ?? '',
-            'secure' => (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off'),
-        ]);
-    }
-
-    private function extractUrl(): string
-    {
-        $requestUri = $_SERVER['REQUEST_URI'] ?? '/';
-        $url = \parse_url($requestUri, PHP_URL_PATH) ?? '/';
-
-        $baseUrl = $this->baseUrl;
-
-        if (!empty($baseUrl)) {
-            $basePath = \parse_url($baseUrl, PHP_URL_PATH) ?? '';
-            if ($basePath !== '' && \str_starts_with($url, $basePath)) {
-                $url = \substr($url, \strlen($basePath));
-            }
-        }
-
-        if (\str_starts_with($url, '/public')) {
-            $url = \substr($url, 7);
-        }
-
-        $url = '/' . \trim(\strtok($url, '?'), '/');
-        return $url === '/' ? '/' : $url;
-    }
-
     private function runMiddlewares(Request $request): ?Response
     {
         foreach ($this->middlewares as $middleware) {
@@ -227,33 +189,24 @@ class Router
         return null;
     }
 
-    private function getAllHeaders(): array
+    /**
+     * URL pattern of a route named in any route file, or null. Names are read
+     * from source, so no other route file is executed.
+     */
+    public function patternForName(string $name): ?string
     {
-        if (\function_exists('getallheaders')) {
-            return \getallheaders();
-        }
-
-        $headers = [];
-        foreach ($_SERVER as $name => $value) {
-            if (\str_starts_with($name, 'HTTP_')) {
-                $key = \str_replace(' ', '-', \ucwords(\strtolower(\str_replace('_', ' ', \substr($name, 5)))));
-                $headers[$key] = $value;
+        if ($this->routeNames === null) {
+            $this->routeNames = [];
+            foreach ($this->fileRouter->routeTable() as $route) {
+                $source = (string) @\file_get_contents($route['file']);
+                \preg_match_all('/->name\(\s*([\'"])(.+?)\1\s*\)/', $source, $matches);
+                foreach ($matches[2] as $found) {
+                    $this->routeNames[$found] ??= $route['pattern'];
+                }
             }
         }
 
-        return $headers;
-    }
-
-    private function getJsonBody(): array
-    {
-        $input = \file_get_contents('php://input');
-
-        if ($input === false || $input === '') {
-            return [];
-        }
-
-        $json = \json_decode($input, true);
-        return \is_array($json) ? $json : [];
+        return $this->routeNames[$name] ?? null;
     }
 
     public function clearCache(): void

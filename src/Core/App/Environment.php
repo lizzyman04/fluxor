@@ -7,6 +7,9 @@ class Environment
     private static bool $loaded = false;
     private static array $values = [];
 
+    /** @var array<string,true> Keys that came from dotenv files. */
+    private static array $fromFiles = [];
+
     public static function detectBasePath(?string $customPath = null): string
     {
         if ($customPath !== null) {
@@ -66,28 +69,32 @@ class Environment
         }
 
         $basePath = \rtrim($basePath, '/\\');
-        $files = ["{$basePath}/.env"];
 
-        if (file_exists("{$basePath}/.env.local")) {
-            $files[] = "{$basePath}/.env.local";
-        }
-
-        $env = self::get('APP_ENV', 'production');
-        if (file_exists("{$basePath}/.env." . $env)) {
-            $files[] = "{$basePath}/.env." . $env;
-        }
-
-        foreach ($files as $file) {
-            if (is_file($file) && \is_readable($file)) {
-                self::parseFile($file);
-            }
-        }
+        self::parseFile("{$basePath}/.env");
+        self::parseFile("{$basePath}/.env.local");
+        // Read APP_ENV only now: the files above may define it.
+        self::parseFile("{$basePath}/.env." . self::get('APP_ENV', 'production'));
 
         self::$loaded = true;
     }
 
+    /**
+     * Whether the server, rather than a dotenv file, provided this variable.
+     * HTTP_* is excluded because CGI exposes client headers under that prefix.
+     */
+    private static function isServerVariable(string $key): bool
+    {
+        return !isset(self::$fromFiles[$key])
+            && !\str_starts_with($key, 'HTTP_')
+            && \getenv($key) !== false;
+    }
+
     private static function parseFile(string $file): void
     {
+        if (!\is_file($file) || !\is_readable($file)) {
+            return;
+        }
+
         $lines = file($file, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES);
         if ($lines === false) {
             return;
@@ -109,14 +116,16 @@ class Environment
                 continue;
             }
 
-            $value = \trim(\substr($line, $pos + 1));
-            $value = self::parseValue($value, $key);
+            if (self::isServerVariable($key)) {
+                continue;
+            }
 
-            self::set($key, $value);
+            self::set($key, self::parseValue(\trim(\substr($line, $pos + 1))));
+            self::$fromFiles[$key] = true;
         }
     }
 
-    private static function parseValue(string $value, string $key = ''): mixed
+    private static function parseValue(string $value): mixed
     {
         $len = \strlen($value);
 
@@ -142,7 +151,8 @@ class Environment
             return false;
         if ($lower === 'null')
             return null;
-        if (\is_numeric($value))
+        // Cast only when lossless, so "007" or "1.50" keep their exact text.
+        if (\is_numeric($value) && (string) ($value + 0) === $value)
             return $value + 0;
 
         return $value;

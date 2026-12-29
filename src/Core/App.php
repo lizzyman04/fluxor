@@ -154,7 +154,9 @@ class App
 
         // DISABLE_FLUXOR_CACHE=true skips the compiled-route cache (passing a
         // null cache dir to the router), e.g. during local development.
-        $cacheDisabled = (bool) Environment::get('DISABLE_FLUXOR_CACHE', false);
+        // Development never caches, so new route files are picked up at once.
+        $cacheDisabled = $this->config->get('environment') === 'development'
+            || (bool) Environment::get('DISABLE_FLUXOR_CACHE', false);
 
         $this->router = new Router($this->basePath, $this->baseUrl);
         $this->router->setPaths(
@@ -259,69 +261,9 @@ class App
 
     private function createRequest(): Request
     {
-        return new Request([
-            'method'    => $_SERVER['REQUEST_METHOD'] ?? 'GET',
-            'path'      => $this->extractUrl(),
-            'query'     => $_GET,
-            'body'      => $_POST,
-            'json'      => $this->getJsonBody(),
-            'headers'   => $this->getAllHeaders(),
-            'cookies'   => $_COOKIE,
-            'files'     => $_FILES,
-            'server'    => $_SERVER,
-            'ip'        => $_SERVER['REMOTE_ADDR'] ?? '',
-            'userAgent' => $_SERVER['HTTP_USER_AGENT'] ?? '',
-            'secure'    => (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off'),
-        ]);
-    }
-
-    private function extractUrl(): string
-    {
-        $requestUri = $_SERVER['REQUEST_URI'] ?? '/';
-        $url        = \parse_url($requestUri, PHP_URL_PATH) ?? '/';
-
-        $baseUrl = $this->config->get('base_url', $this->baseUrl);
-        if (!empty($baseUrl)) {
-            $parsedBase = \parse_url($baseUrl);
-            $basePath   = $parsedBase['path'] ?? '';
-            if ($basePath && \str_starts_with($url, $basePath)) {
-                $url = \substr($url, \strlen($basePath));
-            }
-        }
-
-        if (\str_starts_with($url, '/public')) {
-            $url = \substr($url, 7);
-        }
-
-        $url = '/' . \trim(\explode('?', $url)[0], '/');
-        return $url === '' ? '/' : $url;
-    }
-
-    private function getJsonBody(): array
-    {
-        $input = \file_get_contents('php://input');
-        if ($input) {
-            $json = \json_decode($input, true);
-            // Scalar documents (5, "x", null) are valid JSON but not a field map.
-            if (\is_array($json)) {
-                return $json;
-            }
-        }
-        return [];
-    }
-
-    private function getAllHeaders(): array
-    {
-        if (\function_exists('getallheaders')) {
-            return \getallheaders();
-        }
-        $headers = [];
-        foreach ($_SERVER as $name => $value) {
-            if (\str_starts_with($name, 'HTTP_')) {
-                $headerName    = \str_replace(' ', '-', \ucwords(\strtolower(\str_replace('_', ' ', \substr($name, 5)))));
-                $headers[$headerName] = $value;
-            }
-        }
-        return $headers;
+        return Request::fromGlobals(
+            (string) $this->config->get('base_url', $this->baseUrl),
+            (string) $this->config->get('method_field_name', '_method')
+        );
     }
 }

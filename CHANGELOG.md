@@ -21,6 +21,20 @@ All notable changes to Fluxor Core will be documented in this file.
 
 ### Added
 - `Request::header()` reads a header by name, ignoring case.
+- `HEAD` requests are answered by the `GET` handler.
+- `POST` forms can act as `PUT`, `PATCH` or `DELETE` through the `_method` field that `View::method()` renders.
+- `Flow::route()` and `Flow::hasRoute()` resolve names declared in any route file.
+- `Request::fromGlobals()`.
+- The support helpers (`str()`, `blank()`, `filled()`, `tap()`, `value()`, `class_basename()`, `http_status()`) are now autoloaded.
+
+### Changed
+- `Flow::any()` and lowercase verbs such as `Flow::post()` are routed for the methods they declare.
+- The route cache is not used when `APP_ENV=development`.
+- Error handler files (`not-found.php`, `404.php`...) are no longer reachable as routes, unless they declare Flow handlers.
+- Variables set in the server environment take precedence over dotenv files, and `APP_ENV` read from a dotenv file now selects the environment-specific one.
+- Dotenv values are cast to numbers only when that is lossless: `007` and `1.50` stay strings.
+
+**Upgrading:** run `composer clear-router-cache` once, since cached route tables predate these rules.
 
 ## [2.0.0] - 2026-06-18
 
