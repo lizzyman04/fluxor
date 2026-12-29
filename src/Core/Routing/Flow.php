@@ -3,43 +3,23 @@
 namespace Fluxor\Core\Routing;
 
 use Fluxor\Core\App;
-use Fluxor\Core\App\ExceptionHandler;
 use Fluxor\Core\Http\Cors;
 use Fluxor\Core\Http\Request;
 use Fluxor\Core\Http\Response;
-use Fluxor\Helpers\HttpStatusCode;
+use Fluxor\Core\Http\Router\ErrorHandler;
 use Fluxor\Exceptions\AppException;
-use Fluxor\Exceptions\HttpException;
-use Fluxor\Exceptions\NotFoundException;
 
+/**
+ * @phpstan-consistent-constructor Subclasses are created through new static().
+ */
 class Flow
 {
     private static array $handlers = [];
     private static array $middlewares = [];
     private static ?string $currentMethod = null;
     private static ?string $currentName = null;
-    private static bool $executed = false;
-    private static array $patternCache = [];
     private static ?string $viewsPath = null;
     private static ?string $currentFile = null;
-
-    /** @internal File names recognised as error handlers, and their status. */
-    public const ERROR_TYPE_MAP = [
-        'bad-request'        => HttpStatusCode::BAD_REQUEST,
-        'unauthorized'       => HttpStatusCode::UNAUTHORIZED,
-        'payment-required'   => HttpStatusCode::PAYMENT_REQUIRED,
-        'forbidden'          => HttpStatusCode::FORBIDDEN,
-        'not-found'          => HttpStatusCode::NOT_FOUND,
-        'not-allowed'        => HttpStatusCode::METHOD_NOT_ALLOWED,
-        'not-acceptable'     => HttpStatusCode::NOT_ACCEPTABLE,
-        'conflict'           => HttpStatusCode::CONFLICT,
-        'gone'               => HttpStatusCode::GONE,
-        'too-many-requests'  => HttpStatusCode::TOO_MANY_REQUESTS,
-        'server-error'       => HttpStatusCode::INTERNAL_SERVER_ERROR,
-        'service-unavailable'=> HttpStatusCode::SERVICE_UNAVAILABLE,
-        'validation-error'   => HttpStatusCode::UNPROCESSABLE_ENTITY,
-        'csrf-error'         => 419,
-    ];
 
     public static function setCurrentFile(string $file): void
     {
@@ -146,10 +126,6 @@ class Flow
 
     public static function execute(Request $request)
     {
-        if (self::$executed) {
-            self::resetForNewRequest();
-        }
-
         foreach (self::$middlewares as $middleware) {
             $result = $middleware($request);
 
@@ -164,37 +140,14 @@ class Flow
 
         $handler = self::findHandler($request);
 
-        if ($handler) {
-            try {
-                $response        = $handler($request);
-                self::$executed  = true;
-                return $response;
-            } catch (NotFoundException $e) {
-                self::$executed = true;
-                return self::handleNotFound($request, $e);
-            } catch (HttpException $e) {
-                self::$executed = true;
-                return self::handleHttpException($request, $e);
-            } catch (\Throwable $e) {
-                self::$executed = true;
-                return self::handleError($request, $e);
-            }
+        if ($handler === null) {
+            return self::errorHandler()->handleNotFound($request);
         }
 
-        self::$executed = true;
-        return self::handleNotFound($request);
-    }
-
-    private static function resetForNewRequest(): void
-    {
-        if (\php_sapi_name() === 'cli' || \defined('PHPUNIT_RUNNING')) {
-            return;
-        }
-
-        self::$executed = false;
-
-        if (\count(self::$patternCache) > 100) {
-            self::$patternCache = [];
+        try {
+            return $handler($request);
+        } catch (\Throwable $e) {
+            return self::errorHandler()->handleError($e, $request, $request->getRouterPath());
         }
     }
 
@@ -266,9 +219,6 @@ class Flow
         try {
             $app        = App::make();
             $routerPath = $app->getConfig()['router_path'] ?? $app->getBasePath() . '/app/router';
-            if (self::$viewsPath === null) {
-                self::$viewsPath = $app->getConfig()['views_path'] ?? $app->getBasePath() . '/src/Views';
-            }
         } catch (\Throwable $e) {
             $routerPath = \getcwd() . '/app/router';
         }
@@ -343,165 +293,14 @@ class Flow
         return $pattern;
     }
 
-    private static function handleNotFound(Request $request, ?NotFoundException $e = null)
+    private static function errorHandler(): ErrorHandler
     {
-        $response = self::findErrorHandler('not-found', $request, [
-            'requested_path' => $request->path,
-            'exception'      => $e,
-        ]);
+        $app        = App::getInstance();
+        $basePath   = $app ? $app->getBasePath() : (string) \getcwd();
+        $routerPath = $app?->getConfig('router_path') ?? $basePath . '/app/router';
+        $viewsPath  = self::$viewsPath ?? $app?->getConfig('views_path') ?? $basePath . '/src/Views';
 
-        if ($response) {
-            return $response;
-        }
-
-        if ($request->wantsJson()) {
-            return Response::error('Not Found', 404);
-        }
-
-        return self::renderErrorPage(404, 'Not Found');
-    }
-
-    private static function handleHttpException(Request $request, HttpException $e)
-    {
-        $statusCode = $e->getStatusCode();
-        $errorType  = self::getErrorTypeFromStatusCode($statusCode);
-
-        if ($statusCode >= 500) {
-            ExceptionHandler::report($e);
-        }
-
-        $response = self::findErrorHandler($errorType, $request, [
-            'exception'   => $e,
-            'status_code' => $statusCode,
-        ]);
-
-        if ($response) {
-            return $response;
-        }
-
-        if ($request->wantsJson()) {
-            return Response::error($e->getMessage(), $statusCode);
-        }
-
-        return self::renderErrorPage($statusCode, $e->getMessage());
-    }
-
-    private static function handleError(Request $request, \Throwable $e)
-    {
-        $statusCode = $e instanceof AppException && $e->getCode() >= 400
-            ? $e->getCode()
-            : HttpStatusCode::INTERNAL_SERVER_ERROR;
-
-        if ($statusCode >= 500) {
-            ExceptionHandler::report($e);
-        }
-
-        $showDetails = false;
-        try {
-            $app         = App::getInstance();
-            $showDetails = $app && $app->isDevelopment() && $app->isDebug();
-        } catch (\Throwable $ignored) {
-        }
-
-        if ($showDetails) {
-            return Response::json([
-                'error'   => \get_class($e),
-                'message' => $e->getMessage(),
-                'file'    => $e->getFile(),
-                'line'    => $e->getLine(),
-                'trace'   => $e->getTrace(),
-            ], $statusCode);
-        }
-
-        return self::renderErrorPage($statusCode, HttpStatusCode::message($statusCode));
-    }
-
-    private static function renderErrorPage(int $statusCode, string $message): Response
-    {
-        if (self::$viewsPath === null) {
-            try {
-                $app             = App::make();
-                self::$viewsPath = $app->getConfig()['views_path'] ?? $app->getBasePath() . '/src/Views';
-            } catch (\Throwable $e) {
-                self::$viewsPath = \getcwd() . '/src/Views';
-            }
-        }
-
-        $candidates = [
-            self::$viewsPath . "/errors/{$statusCode}.php",
-            self::$viewsPath . '/errors/common.php',
-            \dirname(__DIR__) . '/Resources/views/errors/common.php',
-        ];
-
-        foreach ($candidates as $viewFile) {
-            if (\file_exists($viewFile)) {
-                \ob_start();
-                (static function (string $f, int $statusCode, string $message): void {
-                    \extract(['statusCode' => $statusCode, 'message' => $message]);
-                    include $f;
-                })($viewFile, $statusCode, $message);
-                return Response::html(\ob_get_clean(), $statusCode);
-            }
-        }
-
-        return Response::text("{$statusCode}\n" . \htmlspecialchars($message), $statusCode);
-    }
-
-    private static function findErrorHandler(string $type, Request $request, array $context = [])
-    {
-        try {
-            $app        = App::make();
-            $config     = $app->getConfig();
-            $routerPath = $config['router_path'] ?? '';
-        } catch (\Throwable $e) {
-            $routerPath = '';
-        }
-
-        $currentPath = $request->getRouterPath();
-
-        while ($currentPath && $currentPath !== $routerPath && $currentPath !== \dirname($currentPath)) {
-            foreach ([$type, self::getStatusCodeFromType($type)] as $name) {
-                if (!$name) {
-                    continue;
-                }
-
-                $errorFile = $currentPath . '/' . $name . '.php';
-
-                if (\file_exists($errorFile)) {
-                    $handler = include $errorFile;
-                    if (\is_callable($handler)) {
-                        $request->setParams([...$request->params, ...$context]);
-                        return $handler($request);
-                    }
-                }
-            }
-
-            $currentPath = \dirname($currentPath);
-        }
-
-        if ($routerPath) {
-            $rootErrorFile = $routerPath . '/' . $type . '.php';
-            if (\file_exists($rootErrorFile)) {
-                $handler = include $rootErrorFile;
-                if (\is_callable($handler)) {
-                    $request->setParams([...$request->params, ...$context]);
-                    return $handler($request);
-                }
-            }
-        }
-
-        return null;
-    }
-
-    private static function getStatusCodeFromType(string $type): ?int
-    {
-        return self::ERROR_TYPE_MAP[$type] ?? null;
-    }
-
-    private static function getErrorTypeFromStatusCode(int $statusCode): string
-    {
-        $map = \array_flip(self::ERROR_TYPE_MAP);
-        return $map[$statusCode] ?? 'server-error';
+        return new ErrorHandler($routerPath, $viewsPath);
     }
 
     private static function buildKey(string $method, string $pattern): string
@@ -569,11 +368,9 @@ class Flow
     {
         self::$handlers      = [];
         self::$middlewares   = [];
-        self::$patternCache  = [];
         self::$currentMethod = null;
         self::$currentName   = null;
         self::$currentFile   = null;
-        self::$executed      = false;
     }
 
     public static function getRoutes(): array

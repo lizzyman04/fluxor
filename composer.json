@@ -29,7 +29,8 @@
         "lizzyman04/file-router": "^1.0"
     },
     "require-dev": {
-        "phpunit/phpunit": "^10.0"
+        "phpunit/phpunit": "^10.0",
+        "phpstan/phpstan": "^2.1"
     },
     "autoload": {
         "psr-4": {
@@ -50,7 +51,8 @@
     ],
     "scripts": {
         "clear-router-cache": "bin/fluxor clear-router-cache",
-        "test": "phpunit"
+        "test": "phpunit",
+        "analyse": "phpstan analyse --no-progress --memory-limit=512M"
     },
     "minimum-stability": "stable",
     "prefer-stable": true,

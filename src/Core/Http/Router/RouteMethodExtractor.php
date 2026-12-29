@@ -3,7 +3,6 @@
 namespace Fluxor\Core\Http\Router;
 
 use FileRouter\MethodExtractor;
-use Fluxor\Core\Routing\Flow;
 
 /**
  * Reads the HTTP methods a Fluxor route file serves from its Flow calls.
@@ -53,7 +52,7 @@ final class RouteMethodExtractor implements MethodExtractor
     {
         $name = \basename($file, '.php');
 
-        return isset(Flow::ERROR_TYPE_MAP[$name])
-            || \in_array($name, \array_map('strval', Flow::ERROR_TYPE_MAP), true);
+        return isset(ErrorHandler::ERROR_TYPES[$name])
+            || \in_array($name, \array_map('strval', ErrorHandler::ERROR_TYPES), true);
     }
 }
