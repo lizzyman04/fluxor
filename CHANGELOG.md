@@ -2,7 +2,7 @@
 
 All notable changes to Fluxor Core will be documented in this file.
 
-## [Unreleased]
+## [2.0.1] - 2026-12-29
 
 ### Security
 - `Request::validateCsrf()` accepts the `_token` field rendered by `View::csrfField()`; previously the two never matched. Non-string tokens are rejected instead of raising a `TypeError`.
