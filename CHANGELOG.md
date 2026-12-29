@@ -2,6 +2,30 @@
 
 All notable changes to Fluxor Core will be documented in this file.
 
+## [2.1.0] - 2026-12-29
+
+### Added
+- `HEAD` requests are answered by the `GET` handler.
+- `POST` forms can act as `PUT`, `PATCH` or `DELETE` through the `_method` field that `View::method()` renders.
+- `Flow::route()` and `Flow::hasRoute()` resolve names declared in any route file.
+- `Request::fromGlobals()`.
+- `APP_URL` sets the base URL for generated links. Without it, the URL is still derived from the request's `Host` header, which clients control.
+- `TRUSTED_PROXIES` (comma-separated IPs, CIDR ranges, or `*`) enables `X-Forwarded-For` and `X-Forwarded-Proto` for `getClientIp()`, `isSecure()` and the base URL.
+- Form bodies sent with a real `PUT`, `PATCH` or `DELETE` request are available through `input()` and `all()`. Multipart bodies need PHP 8.4+.
+- The support helpers (`str()`, `blank()`, `filled()`, `tap()`, `value()`, `class_basename()`, `http_status()`) are now autoloaded.
+
+### Changed
+- `Flow::any()` and lowercase verbs such as `Flow::post()` are routed for the methods they declare.
+- Route parameters are percent-decoded (`jo%C3%A3o` arrives as `joão`). An encoded slash stays `%2F`, except in catch-all parameters. **Remove any manual `urldecode()` of route parameters.**
+- The `storage_path` and `base_url` settings now affect `getStoragePath()` and generated URLs.
+- The route cache is not used when `APP_ENV=development`.
+- Error handler files (`not-found.php`, `404.php`...) are no longer reachable as routes, unless they declare Flow handlers.
+- Variables set in the server environment take precedence over dotenv files, and `APP_ENV` read from a dotenv file now selects the environment-specific one.
+- Errors raised in route handlers and in the router now go through one handler: JSON clients get JSON for 5xx too, the development error page is HTML in browsers, and error handler files may return a string or array (sent with the error's status).
+- Dotenv values are cast to numbers only when that is lossless: `007` and `1.50` stay strings.
+
+**Upgrading:** run `composer clear-router-cache` once, since cached route tables predate these rules.
+
 ## [2.0.1] - 2026-12-29
 
 ### Security
@@ -21,21 +45,6 @@ All notable changes to Fluxor Core will be documented in this file.
 
 ### Added
 - `Request::header()` reads a header by name, ignoring case.
-- `HEAD` requests are answered by the `GET` handler.
-- `POST` forms can act as `PUT`, `PATCH` or `DELETE` through the `_method` field that `View::method()` renders.
-- `Flow::route()` and `Flow::hasRoute()` resolve names declared in any route file.
-- `Request::fromGlobals()`.
-- The support helpers (`str()`, `blank()`, `filled()`, `tap()`, `value()`, `class_basename()`, `http_status()`) are now autoloaded.
-
-### Changed
-- `Flow::any()` and lowercase verbs such as `Flow::post()` are routed for the methods they declare.
-- The route cache is not used when `APP_ENV=development`.
-- Error handler files (`not-found.php`, `404.php`...) are no longer reachable as routes, unless they declare Flow handlers.
-- Variables set in the server environment take precedence over dotenv files, and `APP_ENV` read from a dotenv file now selects the environment-specific one.
-- Errors raised in route handlers and in the router now go through one handler: JSON clients get JSON for 5xx too, the development error page is HTML in browsers, and error handler files may return a string or array (sent with the error's status).
-- Dotenv values are cast to numbers only when that is lossless: `007` and `1.50` stay strings.
-
-**Upgrading:** run `composer clear-router-cache` once, since cached route tables predate these rules.
 
 ## [2.0.0] - 2026-06-18
 

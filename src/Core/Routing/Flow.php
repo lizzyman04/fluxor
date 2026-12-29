@@ -177,7 +177,7 @@ class Flow
             }
 
             if (self::matchesPattern($route['pattern'], $path, $params)) {
-                $request->setParams($params);
+                $request->setParams(Request::decodeParams($params ?? [], $route['pattern']));
                 return $route['handler'];
             }
         }

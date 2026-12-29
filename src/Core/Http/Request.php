@@ -36,8 +36,12 @@ class Request
      * @param string $methodField Form field that lets a POST act as PUT, PATCH
      *                            or DELETE (see View::method()).
      */
-    public static function fromGlobals(string $baseUrl = '', string $methodField = '_method'): self
-    {
+    public static function fromGlobals(
+        string $baseUrl = '',
+        string $methodField = '_method',
+        ?TrustedProxies $proxies = null
+    ): self {
+        $proxies ??= new TrustedProxies();
         $method = \strtoupper($_SERVER['REQUEST_METHOD'] ?? 'GET');
         $override = $_POST[$methodField] ?? null;
 
@@ -48,19 +52,21 @@ class Request
             }
         }
 
+        [$body, $files] = self::formFromGlobals($method);
+
         return new self([
             'method'    => $method,
             'path'      => self::pathFromGlobals($baseUrl),
             'query'     => $_GET,
-            'body'      => $_POST,
+            'body'      => $body,
             'json'      => self::jsonFromInput(),
             'headers'   => self::headersFromGlobals(),
             'cookies'   => $_COOKIE,
-            'files'     => $_FILES,
+            'files'     => $files,
             'server'    => $_SERVER,
-            'ip'        => $_SERVER['REMOTE_ADDR'] ?? '',
+            'ip'        => $proxies->clientIp($_SERVER),
             'userAgent' => $_SERVER['HTTP_USER_AGENT'] ?? '',
-            'secure'    => !empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off',
+            'secure'    => $proxies->isSecure($_SERVER),
         ]);
     }
 
@@ -78,6 +84,57 @@ class Request
         }
 
         return '/' . \trim($url, '/');
+    }
+
+    /**
+     * PHP fills $_POST and $_FILES only for POST; parse other form bodies here.
+     * Multipart bodies need request_parse_body(), available from PHP 8.4.
+     *
+     * @return array{array,array} [fields, files]
+     */
+    private static function formFromGlobals(string $method): array
+    {
+        $type = \strtolower(\trim(\explode(';', $_SERVER['CONTENT_TYPE'] ?? '')[0]));
+
+        if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' || !\in_array($method, ['PUT', 'PATCH', 'DELETE'], true)) {
+            return [$_POST, $_FILES];
+        }
+
+        if ($type === 'application/x-www-form-urlencoded') {
+            \parse_str((string) \file_get_contents('php://input'), $fields);
+
+            return [$fields, []];
+        }
+
+        if ($type === 'multipart/form-data' && \function_exists('request_parse_body')) {
+            try {
+                return \request_parse_body();
+            } catch (\Throwable) {
+                return [[], []]; // Malformed body, or over the configured limits.
+            }
+        }
+
+        return [$_POST, $_FILES];
+    }
+
+    /**
+     * Percent-decode route parameters. A "/" is kept encoded in parameters that
+     * match one segment, so they can never hold a path unexpectedly.
+     *
+     * @internal
+     * @param array<string,string> $params
+     * @return array<string,string>
+     */
+    public static function decodeParams(array $params, string $pattern): array
+    {
+        foreach ($params as $name => $value) {
+            $value = \rawurldecode($value);
+            $params[$name] = \str_contains($pattern, '{' . $name . ':*}')
+                ? $value
+                : \str_replace('/', '%2F', $value);
+        }
+
+        return $params;
     }
 
     private static function jsonFromInput(): array

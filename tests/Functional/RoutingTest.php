@@ -48,4 +48,44 @@ class RoutingTest extends HttpTestCase
             $this->assertSame('custom not found', $response['body']);
         }
     }
+
+    public function testForwardedHeadersAreIgnoredByDefault(): void
+    {
+        $client = \json_decode($this->request('GET', '/client', [
+            'X-Forwarded-For: 9.9.9.9',
+            'X-Forwarded-Proto: https',
+        ])['body'], true);
+
+        $this->assertSame(['ip' => '127.0.0.1', 'secure' => false, 'url' => self::$base . '/x'], $client);
+    }
+
+    public function testRouteParametersAreDecoded(): void
+    {
+        $this->assertSame('item joão x', $this->request('GET', '/items/jo%C3%A3o%20x')['body']);
+        $this->assertSame('item ..%2Fx', $this->request('GET', '/items/..%2Fx')['body']);
+        $this->assertSame(
+            ['path' => 'a/b c'],
+            \json_decode($this->request('GET', '/tree/a/b%20c')['body'], true)
+        );
+    }
+
+    public function testUrlencodedBodiesOfOtherMethodsAreParsed(): void
+    {
+        foreach (['PUT', 'PATCH', 'DELETE'] as $method) {
+            $response = $this->request($method, '/form', [], 'a=1&b[]=2');
+            $this->assertSame(['a' => '1', 'b' => ['2']], \json_decode($response['body'], true), $method);
+        }
+    }
+
+    public function testMultipartPutIsParsedWhenPhpSupportsIt(): void
+    {
+        if (!\function_exists('request_parse_body')) {
+            $this->markTestSkipped('Needs PHP 8.4');
+        }
+
+        $body = "--X\r\nContent-Disposition: form-data; name=\"a\"\r\n\r\n1\r\n--X--\r\n";
+        $response = $this->request('PUT', '/form', ['Content-Type: multipart/form-data; boundary=X'], $body);
+
+        $this->assertSame(['a' => '1'], \json_decode($response['body'], true));
+    }
 }

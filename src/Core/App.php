@@ -33,10 +33,10 @@ class App
         }
 
         $this->basePath = Environment::detectBasePath($basePath);
+        Environment::loadEnvironment($this->basePath);
         $this->baseUrl  = Environment::detectBaseUrl();
 
         $this->container = new ServiceContainer();
-        Environment::loadEnvironment($this->basePath);
         $this->config = Config::createDefault($this->basePath, $this->baseUrl);
         $this->cors   = new Cors();
 
@@ -158,7 +158,7 @@ class App
         $cacheDisabled = $this->config->get('environment') === 'development'
             || (bool) Environment::get('DISABLE_FLUXOR_CACHE', false);
 
-        $this->router = new Router($this->basePath, $this->baseUrl);
+        $this->router = new Router($this->basePath, $this->getBaseUrl());
         $this->router->setPaths(
             $this->config->get('router_path'),
             $this->config->get('views_path'),
@@ -187,12 +187,16 @@ class App
 
     public function getStoragePath(): string
     {
-        return $this->basePath . '/storage';
+        return \rtrim((string) ($this->config->get('storage_path') ?? $this->basePath . '/storage'), '/\\');
     }
 
     public function getBaseUrl(): string
     {
-        return $this->baseUrl;
+        $configured = $this->config->get('base_url');
+
+        return \is_string($configured) && $configured !== ''
+            ? \rtrim($configured, '/') . '/'
+            : $this->baseUrl;
     }
 
     public function getEnvironment(): string
@@ -262,8 +266,9 @@ class App
     private function createRequest(): Request
     {
         return Request::fromGlobals(
-            (string) $this->config->get('base_url', $this->baseUrl),
-            (string) $this->config->get('method_field_name', '_method')
+            $this->getBaseUrl(),
+            (string) $this->config->get('method_field_name', '_method'),
+            Environment::trustedProxies()
         );
     }
 }
