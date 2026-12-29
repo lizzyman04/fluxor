@@ -2,6 +2,14 @@
 
 All notable changes to Fluxor Core will be documented in this file.
 
+## [Unreleased]
+
+### Fixed
+- `View`: rendering the same page twice returned an empty layout body, and sections and stacks leaked into the next page rendered. An error inside a section no longer makes later renders, such as an error page, fail.
+- `Fetch`: `HEAD` requests do not wait for a body; after a redirect, the headers are those of the final response; quotes and line breaks in multipart names are encoded; a missing upload file no longer emits a warning first.
+- `Request`: `wantsJson()` and `expectsHtml()` accept types with parameters (`application/json;q=0.9`); `Accept`, `Content-Type` and `Authorization` are read ignoring case, as is the `Bearer` scheme.
+- `Str::upper()` and `Str::lower()` handle accented characters.
+
 ## [2.1.0] - 2026-12-29
 
 ### Added
