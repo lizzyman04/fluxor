@@ -3,6 +3,7 @@
 namespace Fluxor\Core\Routing;
 
 use Fluxor\Core\App;
+use Fluxor\Core\App\ExceptionHandler;
 use Fluxor\Core\Http\Cors;
 use Fluxor\Core\Http\Request;
 use Fluxor\Core\Http\Response;
@@ -358,6 +359,10 @@ class Flow
         $statusCode = $e->getStatusCode();
         $errorType  = self::getErrorTypeFromStatusCode($statusCode);
 
+        if ($statusCode >= 500) {
+            ExceptionHandler::report($e);
+        }
+
         $response = self::findErrorHandler($errorType, $request, [
             'exception'   => $e,
             'status_code' => $statusCode,
@@ -380,13 +385,18 @@ class Flow
             ? $e->getCode()
             : HttpStatusCode::INTERNAL_SERVER_ERROR;
 
-        $app = null;
+        if ($statusCode >= 500) {
+            ExceptionHandler::report($e);
+        }
+
+        $showDetails = false;
         try {
-            $app = App::getInstance();
+            $app         = App::getInstance();
+            $showDetails = $app && $app->isDevelopment() && $app->isDebug();
         } catch (\Throwable $ignored) {
         }
 
-        if ($app && $app->isDevelopment()) {
+        if ($showDetails) {
             return Response::json([
                 'error'   => \get_class($e),
                 'message' => $e->getMessage(),
@@ -413,7 +423,7 @@ class Flow
         $candidates = [
             self::$viewsPath . "/errors/{$statusCode}.php",
             self::$viewsPath . '/errors/common.php',
-            \dirname(__DIR__, 2) . '/Resources/views/errors/common.php',
+            \dirname(__DIR__) . '/Resources/views/errors/common.php',
         ];
 
         foreach ($candidates as $viewFile) {

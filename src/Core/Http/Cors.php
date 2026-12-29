@@ -70,18 +70,22 @@ class Cors
         }
 
         $config = $this->getConfigForRoute($routePath);
-        $origin = $request->headers['Origin'] ?? $request->headers['origin'] ?? null;
+        $origin = $request->header('Origin');
 
         if (!$origin) {
             return null;
         }
 
         if (!$this->isOriginAllowed($origin, $config)) {
+            // Browsers also send Origin on same-origin POSTs; those are not CORS.
+            if ($this->isSameOrigin($origin, $request)) {
+                return null;
+            }
             return Response::error('CORS origin not allowed', 403);
         }
 
         if ($request->method === 'OPTIONS') {
-            return $this->handlePreflight($request, $config);
+            return $this->handlePreflight($request, $config, $origin);
         }
 
         $this->applyHeaders($config, $origin);
@@ -92,6 +96,11 @@ class Cors
     {
         if ($routePath === null) {
             return $this->config;
+        }
+
+        // An exact match beats a wildcard registered earlier.
+        if (isset($this->routeConfigs[$routePath])) {
+            return $this->routeConfigs[$routePath];
         }
 
         foreach ($this->routeConfigs as $pattern => $config) {
@@ -121,17 +130,20 @@ class Cors
         return \in_array($origin, $allowed, true);
     }
 
-    private function handlePreflight(Request $request, array $config): Response
+    private function handlePreflight(Request $request, array $config, string $origin): Response
     {
-        $requestMethod = $request->headers['Access-Control-Request-Method'] ?? null;
-        $requestHeaders = $request->headers['Access-Control-Request-Headers'] ?? null;
+        $requestMethod = $request->header('Access-Control-Request-Method');
+        $requestHeaders = $request->header('Access-Control-Request-Headers');
 
         if ($requestMethod && !\in_array($requestMethod, $config['allowed_methods'], true)) {
             return Response::error('Method not allowed', 405);
         }
 
         $response = Response::text('', 204);
-        $response->header('Access-Control-Allow-Origin', $this->getAllowOriginHeader($config));
+        $response->header('Access-Control-Allow-Origin', $this->getAllowOriginHeader($config, $origin));
+        if (!$this->allowsAnyOrigin($config)) {
+            $response->header('Vary', 'Origin');
+        }
         $response->header('Access-Control-Allow-Methods', \implode(', ', $config['allowed_methods']));
         $response->header('Access-Control-Max-Age', (string) $config['max_age']);
 
@@ -155,7 +167,10 @@ class Cors
     private function applyHeaders(array $config, string $origin): void
     {
         if (!\headers_sent()) {
-            \header("Access-Control-Allow-Origin: {$this->getAllowOriginHeader($config)}");
+            \header("Access-Control-Allow-Origin: {$this->getAllowOriginHeader($config, $origin)}");
+            if (!$this->allowsAnyOrigin($config)) {
+                \header('Vary: Origin', false);
+            }
             \header("Access-Control-Allow-Methods: " . \implode(', ', $config['allowed_methods']));
             \header("Access-Control-Allow-Headers: " . \implode(', ', $config['allowed_headers']));
             \header("Access-Control-Max-Age: {$config['max_age']}");
@@ -170,14 +185,31 @@ class Cors
         }
     }
 
-    private function getAllowOriginHeader(array $config): string
+    /**
+     * The header carries a single origin, so an allowlist echoes back the
+     * (already validated) origin of this request.
+     */
+    private function getAllowOriginHeader(array $config, string $origin): string
     {
-        $origins = $config['allowed_origins'];
-        
-        if (\in_array('*', $origins, true)) {
-            return '*';
+        return $this->allowsAnyOrigin($config) ? '*' : $origin;
+    }
+
+    private function allowsAnyOrigin(array $config): bool
+    {
+        return \in_array('*', $config['allowed_origins'], true);
+    }
+
+    private function isSameOrigin(string $origin, Request $request): bool
+    {
+        $host = \parse_url($origin, PHP_URL_HOST);
+        $port = \parse_url($origin, PHP_URL_PORT);
+
+        if (!\is_string($host)) {
+            return false;
         }
 
-        return \implode(', ', $origins);
+        $authority = $host . (\is_int($port) ? ':' . $port : '');
+
+        return \strcasecmp($authority, (string) $request->header('Host')) === 0;
     }
 }

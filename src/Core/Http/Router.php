@@ -109,19 +109,65 @@ class Router
             return;
         }
 
-        if ($this->cors !== null) {
-            $corsResponse = $this->cors->apply($request, $routeInfo['pattern']);
-            if ($corsResponse instanceof Response) {
+        $corsApplied = false;
+        $applyCors = function () use ($request, $routeInfo, &$corsApplied): ?Response {
+            if ($corsApplied || $this->cors === null) {
+                return null;
+            }
+            $corsApplied = true;
+            return $this->cors->apply($request, $routeInfo['pattern']);
+        };
+
+        // A route file calling Flow::cors() only registers its policy once it is
+        // loaded, so CORS must wait for the include. Otherwise reject up front.
+        if (!$this->declaresCors($request, $routeInfo['file'])) {
+            $corsResponse = $applyCors();
+            if ($corsResponse !== null) {
                 $corsResponse->send();
                 return;
             }
         }
 
         try {
-            (new Dispatcher($request))->dispatch($routeInfo)->send();
+            (new Dispatcher($request))->dispatch($routeInfo, $applyCors)->send();
         } catch (\Throwable $e) {
+            // The file failed before its policy was applied: still emit headers.
+            $applyCors();
             $this->errorHandler->handleError($e, $request, $routeInfo['router_path'])->send();
         }
+    }
+
+    /**
+     * Answer a CORS preflight using the policy of the route it asks about.
+     * The route file is loaded only if it declares Flow::cors(); its handler
+     * never runs. Returns null when CORS does not apply.
+     */
+    public function preflight(Request $request): ?Response
+    {
+        if ($this->cors === null) {
+            return null;
+        }
+
+        $method = $request->header('Access-Control-Request-Method');
+        $routeInfo = null;
+
+        if ($method !== null) {
+            $target = clone $request;
+            $target->method = \strtoupper($method);
+            $routeInfo = $this->resolve($target);
+
+            if (isset($routeInfo['file']) && $this->declaresCors($request, $routeInfo['file'])) {
+                (new Dispatcher($target))->load($routeInfo);
+            }
+        }
+
+        return $this->cors->apply($request, $routeInfo['pattern'] ?? null);
+    }
+
+    private function declaresCors(Request $request, string $file): bool
+    {
+        return $request->header('Origin') !== null
+            && \str_contains((string) \file_get_contents($file), 'Flow::cors');
     }
 
     private function createRequest(): Request
@@ -207,7 +253,7 @@ class Router
         }
 
         $json = \json_decode($input, true);
-        return \json_last_error() === JSON_ERROR_NONE ? $json : [];
+        return \is_array($json) ? $json : [];
     }
 
     public function clearCache(): void

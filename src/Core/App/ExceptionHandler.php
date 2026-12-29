@@ -32,7 +32,10 @@ class ExceptionHandler
         \header('Content-Type: application/json');
 
         echo \json_encode($response, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES);
-        $this->log($e);
+
+        if ($statusCode >= 500 || $this->debug) {
+            self::report($e);
+        }
     }
 
     private function getStatusCode(Throwable $e): int
@@ -61,17 +64,18 @@ class ExceptionHandler
         ];
     }
 
-    private function log(Throwable $e): void
+    /**
+     * Write an exception to the PHP error log.
+     */
+    public static function report(Throwable $e): void
     {
-        if ($this->debug) {
-            \error_log(\sprintf(
-                "[%s] %s: %s in %s:%d",
-                \date('Y-m-d H:i:s'),
-                \get_class($e),
-                $e->getMessage(),
-                $e->getFile(),
-                $e->getLine()
-            ));
-        }
+        \error_log(\sprintf(
+            "[Fluxor] %s: %s in %s:%d\n%s",
+            \get_class($e),
+            $e->getMessage(),
+            $e->getFile(),
+            $e->getLine(),
+            $e->getTraceAsString()
+        ));
     }
 }

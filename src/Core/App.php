@@ -224,17 +224,18 @@ class App
         try {
             $request = $this->createRequest();
 
-            // CORS preflight para OPTIONS — responde imediatamente sem conhecer a rota
+            // CORS preflight para OPTIONS — responde sem executar o handler da rota
+            $this->router->setCors($this->cors);
+
             if ($request->method === 'OPTIONS') {
-                $corsResponse = $this->cors->apply($request);
+                $corsResponse = $this->router->preflight($request);
                 if ($corsResponse instanceof Response) {
                     $corsResponse->send();
                     return;
                 }
             }
 
-            // Para outros métodos, passa o CORS para o Router aplicar após resolver a rota
-            $this->router->setCors($this->cors);
+            // Para outros métodos, o Router aplica o CORS após resolver a rota
             $this->router->dispatch($request);
         } catch (Throwable $e) {
             $this->getExceptionHandler()->handle($e);
@@ -301,7 +302,8 @@ class App
         $input = \file_get_contents('php://input');
         if ($input) {
             $json = \json_decode($input, true);
-            if (\json_last_error() === JSON_ERROR_NONE) {
+            // Scalar documents (5, "x", null) are valid JSON but not a field map.
+            if (\is_array($json)) {
                 return $json;
             }
         }
