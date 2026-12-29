@@ -3,6 +3,7 @@
 namespace Fluxor\Core\Http;
 
 use Fluxor\Core\View;
+use Fluxor\Exceptions\NotFoundException;
 
 /**
  * @phpstan-consistent-constructor Subclasses are created through new static().
@@ -76,14 +77,23 @@ class Response
         return self::html($content, $statusCode);
     }
 
+    /**
+     * Send a file as an attachment.
+     *
+     * @throws NotFoundException when the file does not exist or is unreadable
+     */
     public static function download(string $filePath, ?string $filename = null, array $headers = []): self
     {
+        if (!\is_file($filePath) || !\is_readable($filePath)) {
+            throw new NotFoundException('File not found');
+        }
+
         $filename = $filename ?: \basename($filePath);
         $fileSize = \filesize($filePath);
 
         $response = new static(null, 200, \array_merge([
             'Content-Type' => 'application/octet-stream',
-            'Content-Disposition' => 'attachment; filename="' . $filename . '"',
+            'Content-Disposition' => self::attachment($filename),
             'Content-Length' => $fileSize,
             'Pragma' => 'public',
             'Cache-Control' => 'must-revalidate, post-check=0, pre-check=0',
@@ -93,6 +103,27 @@ class Response
         $response->headers['Content-Type'] = 'application/octet-stream';
 
         return $response;
+    }
+
+    /**
+     * Build a Content-Disposition value (RFC 6266): a quoted ASCII name, plus
+     * the exact UTF-8 name when it differs.
+     */
+    private static function attachment(string $filename): string
+    {
+        $filename = (string) \preg_replace('/[\x00-\x1f\x7f\/\\\\]/', '_', $filename);
+        $ascii = (string) \preg_replace('/[^\x20-\x7e]+|["%]/', '_', $filename);
+        $value = 'attachment; filename="' . $ascii . '"';
+
+        return $ascii === $filename ? $value : $value . "; filename*=UTF-8''" . \rawurlencode($filename);
+    }
+
+    /**
+     * Invalid UTF-8 is replaced; anything else that cannot be encoded throws.
+     */
+    private static function encode(mixed $data, int $flags = 0): string
+    {
+        return \json_encode($data, $flags | JSON_INVALID_UTF8_SUBSTITUTE | JSON_THROW_ON_ERROR);
     }
 
     public function header(string $name, string $value): self
@@ -128,6 +159,11 @@ class Response
 
     public function send(): void
     {
+        // Encode first: a failure must surface before any output is sent.
+        $json = \is_array($this->data) || \is_object($this->data)
+            ? self::encode($this->data, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES)
+            : null;
+
         \http_response_code($this->statusCode);
 
         foreach ($this->headers as $name => $value) {
@@ -137,8 +173,8 @@ class Response
         if ($this->data !== null) {
             if (isset($this->headers['Content-Type']) && $this->headers['Content-Type'] === 'application/octet-stream' && \is_string($this->data) && \file_exists($this->data)) {
                 readfile($this->data);
-            } elseif (\is_array($this->data) || \is_object($this->data)) {
-                echo \json_encode($this->data, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES);
+            } elseif ($json !== null) {
+                echo $json;
             } elseif (\is_string($this->data)) {
                 echo $this->data;
             } else {
@@ -170,7 +206,7 @@ class Response
             return $this->data;
         }
         if (\is_array($this->data) || \is_object($this->data)) {
-            return \json_encode($this->data);
+            return self::encode($this->data);
         }
         return (string) $this->data;
     }
