@@ -65,7 +65,7 @@ class Router
 
         return [
             'file' => $match->file,
-            'params' => $match->params,
+            'params' => Request::decodeParams($match->params, $match->pattern),
             'router_path' => \dirname($match->file),
             'pattern' => $match->pattern,
             'method' => $match->method,

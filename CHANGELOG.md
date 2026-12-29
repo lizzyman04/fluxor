@@ -25,10 +25,15 @@ All notable changes to Fluxor Core will be documented in this file.
 - `POST` forms can act as `PUT`, `PATCH` or `DELETE` through the `_method` field that `View::method()` renders.
 - `Flow::route()` and `Flow::hasRoute()` resolve names declared in any route file.
 - `Request::fromGlobals()`.
+- `APP_URL` sets the base URL for generated links. Without it, the URL is still derived from the request's `Host` header, which clients control.
+- `TRUSTED_PROXIES` (comma-separated IPs, CIDR ranges, or `*`) enables `X-Forwarded-For` and `X-Forwarded-Proto` for `getClientIp()`, `isSecure()` and the base URL.
+- Form bodies sent with a real `PUT`, `PATCH` or `DELETE` request are available through `input()` and `all()`. Multipart bodies need PHP 8.4+.
 - The support helpers (`str()`, `blank()`, `filled()`, `tap()`, `value()`, `class_basename()`, `http_status()`) are now autoloaded.
 
 ### Changed
 - `Flow::any()` and lowercase verbs such as `Flow::post()` are routed for the methods they declare.
+- Route parameters are percent-decoded (`jo%C3%A3o` arrives as `joão`). An encoded slash stays `%2F`, except in catch-all parameters. **Remove any manual `urldecode()` of route parameters.**
+- The `storage_path` and `base_url` settings now affect `getStoragePath()` and generated URLs.
 - The route cache is not used when `APP_ENV=development`.
 - Error handler files (`not-found.php`, `404.php`...) are no longer reachable as routes, unless they declare Flow handlers.
 - Variables set in the server environment take precedence over dotenv files, and `APP_ENV` read from a dotenv file now selects the environment-specific one.

@@ -2,6 +2,8 @@
 
 namespace Fluxor\Core\App;
 
+use Fluxor\Core\Http\TrustedProxies;
+
 class Environment
 {
     private static bool $loaded = false;
@@ -48,18 +50,38 @@ class Environment
         return \rtrim(\getcwd(), '/\\');
     }
 
+    /**
+     * APP_URL when set; otherwise a guess from the request, whose Host header
+     * is chosen by the client. Set APP_URL if links leave the page (emails).
+     */
     public static function detectBaseUrl(): string
     {
+        $configured = self::get('APP_URL');
+        if (\is_string($configured) && $configured !== '') {
+            return \rtrim($configured, '/') . '/';
+        }
+
         if (PHP_SAPI === 'cli') {
             return '';
         }
 
-        $protocol = isset($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off' ? 'https' : 'http';
+        $protocol = self::trustedProxies()->isSecure($_SERVER) ? 'https' : 'http';
         $host = $_SERVER['HTTP_HOST'] ?? $_SERVER['SERVER_NAME'] ?? 'localhost';
+        if (!\preg_match('/^(?:[a-z0-9._-]+|\[[0-9a-f:.]+\])(?::\d+)?$/iD', $host)) {
+            $host = $_SERVER['SERVER_NAME'] ?? 'localhost';
+        }
         $baseDir = \dirname($_SERVER['SCRIPT_NAME'] ?? '');
         $baseDir = $baseDir === DIRECTORY_SEPARATOR ? '' : $baseDir;
 
         return \rtrim("{$protocol}://{$host}{$baseDir}", '/') . '/';
+    }
+
+    /**
+     * Proxies listed in TRUSTED_PROXIES.
+     */
+    public static function trustedProxies(): TrustedProxies
+    {
+        return new TrustedProxies((string) self::get('TRUSTED_PROXIES', ''));
     }
 
     public static function loadEnvironment(string $basePath): void
