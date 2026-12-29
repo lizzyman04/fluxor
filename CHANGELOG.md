@@ -15,6 +15,8 @@ All notable changes to Fluxor Core will be documented in this file.
 - Unhandled exceptions (5xx) are always written to the PHP error log, including in production.
 - `Fetch` sends `Content-Type: application/json` when given an array body.
 - A scalar JSON request body no longer causes a 500.
+- `Response::download()` responds 404 for a missing file and escapes the file name, including non-ASCII names.
+- JSON responses containing invalid UTF-8 replace the bad bytes instead of sending an empty body; data that cannot be encoded produces a logged 500.
 - `abort()` renders the bundled error page instead of plain text.
 
 ### Added

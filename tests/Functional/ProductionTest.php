@@ -97,4 +97,25 @@ class ProductionTest extends HttpTestCase
         $this->assertSame(403, $preflight('/restricted', 'https://one.example')['status']);
         $this->assertSame(204, $preflight('/open', 'https://one.example')['status']);
     }
+
+    public function testDownloadEscapesTheFileName(): void
+    {
+        $response = $this->request('GET', '/download');
+
+        $this->assertSame("content\n", $response['body']);
+        $this->assertSame(
+            "attachment; filename=\"a__ x=_relat_rio.txt\"; filename*=UTF-8''" . \rawurlencode('a"_ x="relatório.txt'),
+            $response['headers']['content-disposition']
+        );
+        $this->assertSame(404, $this->request('GET', '/download-missing')['status']);
+    }
+
+    public function testJsonEncodingProblemsAreNotSilent(): void
+    {
+        $invalid = $this->request('GET', '/json-invalid-utf8');
+        $this->assertSame(200, $invalid['status']);
+        $this->assertSame(['name' => "a\u{FFFD}"], \json_decode($invalid['body'], true));
+
+        $this->assertSame(500, $this->request('GET', '/json-unencodable')['status']);
+    }
 }
