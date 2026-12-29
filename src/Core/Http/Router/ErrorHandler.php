@@ -8,11 +8,30 @@ use Fluxor\Core\View;
 use Fluxor\Core\Http\Request;
 use Fluxor\Core\Http\Response;
 use Fluxor\Exceptions\AppException;
+use Fluxor\Exceptions\HttpException;
 use Fluxor\Exceptions\NotFoundException;
 use Fluxor\Helpers\HttpStatusCode;
 
 class ErrorHandler
 {
+    /** @internal File names recognised as error handlers, and their status. */
+    public const ERROR_TYPES = [
+        'bad-request'         => HttpStatusCode::BAD_REQUEST,
+        'unauthorized'        => HttpStatusCode::UNAUTHORIZED,
+        'payment-required'    => HttpStatusCode::PAYMENT_REQUIRED,
+        'forbidden'           => HttpStatusCode::FORBIDDEN,
+        'not-found'           => HttpStatusCode::NOT_FOUND,
+        'not-allowed'         => HttpStatusCode::METHOD_NOT_ALLOWED,
+        'not-acceptable'      => HttpStatusCode::NOT_ACCEPTABLE,
+        'conflict'            => HttpStatusCode::CONFLICT,
+        'gone'                => HttpStatusCode::GONE,
+        'csrf-error'          => HttpStatusCode::PAGE_EXPIRED,
+        'validation-error'    => HttpStatusCode::UNPROCESSABLE_ENTITY,
+        'too-many-requests'   => HttpStatusCode::TOO_MANY_REQUESTS,
+        'server-error'        => HttpStatusCode::INTERNAL_SERVER_ERROR,
+        'service-unavailable' => HttpStatusCode::SERVICE_UNAVAILABLE,
+    ];
+
     private string $routerPath;
     private string $viewsPath;
 
@@ -24,7 +43,8 @@ class ErrorHandler
 
     public function handleNotFound(Request $request, ?NotFoundException $e = null): Response
     {
-        $startPath = $this->routerPath . '/' . ltrim($request->path, '/');
+        // Inside a matched route, search from its folder; otherwise from the URL.
+        $startPath = $request->getRouterPath() ?: $this->routerPath . '/' . ltrim($request->path, '/');
         $response  = $this->findErrorHandler('not-found', $request, [
             'requested_path' => $request->path,
             'exception'      => $e,
@@ -36,6 +56,10 @@ class ErrorHandler
         }
 
         if ($request->wantsJson()) {
+            if ($e !== null) {
+                return Response::error('Not Found', HttpStatusCode::NOT_FOUND);
+            }
+
             return Response::json([
                 'error' => 'Not Found',
                 'message' => 'The requested resource was not found',
@@ -74,6 +98,10 @@ class ErrorHandler
 
     public function handleError(\Throwable $e, Request $request, string $routerPath): Response
     {
+        if ($e instanceof NotFoundException) {
+            return $this->handleNotFound($request, $e);
+        }
+
         $statusCode = $e instanceof AppException
             ? ($e->getCode() ?: HttpStatusCode::INTERNAL_SERVER_ERROR)
             : HttpStatusCode::INTERNAL_SERVER_ERROR;
@@ -86,7 +114,7 @@ class ErrorHandler
             ExceptionHandler::report($e);
         }
 
-        $errorType = $this->getErrorTypeFromStatusCode($statusCode);
+        $errorType = \array_search($statusCode, self::ERROR_TYPES, true) ?: 'server-error';
         $response  = $this->findErrorHandler($errorType, $request, [
             'exception'   => $e,
             'status_code' => $statusCode,
@@ -94,6 +122,13 @@ class ErrorHandler
 
         if ($response !== null) {
             return $response;
+        }
+
+        // abort() and other HTTP exceptions carry a message meant for the client.
+        if ($e instanceof HttpException) {
+            return $request->wantsJson()
+                ? Response::error($e->getMessage(), $statusCode)
+                : $this->renderErrorPage($statusCode, $e->getMessage());
         }
 
         if ($this->isDevelopment() && $this->isDebug()) {
@@ -110,7 +145,11 @@ class ErrorHandler
             return $this->renderDevErrorPage($e, $statusCode);
         }
 
-        return $this->renderErrorPage($statusCode, HttpStatusCode::message($statusCode));
+        $message = HttpStatusCode::message($statusCode);
+
+        return $request->wantsJson()
+            ? Response::error($message, $statusCode)
+            : $this->renderErrorPage($statusCode, $message);
     }
 
     private function findErrorHandler(
@@ -123,8 +162,8 @@ class ErrorHandler
         $depth = 0;
 
         while ($depth++ < 20 && $currentPath && \str_starts_with($currentPath, $this->routerPath)) {
-            $statusCode = $this->getStatusCodeFromType($type);
-            $candidates = \array_filter([$type, $statusCode !== null ? (string) $statusCode : null]);
+            $statusCode = self::ERROR_TYPES[$type];
+            $candidates = [$type, (string) $statusCode];
 
             foreach ($candidates as $name) {
                 $handlerFile = $currentPath . '/' . $name . '.php';
@@ -146,6 +185,12 @@ class ErrorHandler
 
                 if ($result instanceof Response) {
                     return $result;
+                }
+                if (\is_string($result)) {
+                    return Response::html($result, $statusCode);
+                }
+                if (\is_array($result)) {
+                    return Response::json($result, $statusCode);
                 }
             }
 
@@ -233,37 +278,5 @@ class ErrorHandler
             'line'       => $e->getLine(),
             'trace'      => \htmlspecialchars($e->getTraceAsString(), ENT_QUOTES, 'UTF-8'),
         ], $statusCode);
-    }
-
-    private function getErrorTypeFromStatusCode(int $code): string
-    {
-        return match ($code) {
-            HttpStatusCode::BAD_REQUEST => 'bad-request',
-            HttpStatusCode::UNAUTHORIZED => 'unauthorized',
-            HttpStatusCode::FORBIDDEN => 'forbidden',
-            HttpStatusCode::NOT_FOUND => 'not-found',
-            HttpStatusCode::METHOD_NOT_ALLOWED => 'not-allowed',
-            HttpStatusCode::PAGE_EXPIRED => 'csrf-error',
-            HttpStatusCode::UNPROCESSABLE_ENTITY => 'validation-error',
-            HttpStatusCode::TOO_MANY_REQUESTS => 'too-many-requests',
-            HttpStatusCode::INTERNAL_SERVER_ERROR => 'server-error',
-            HttpStatusCode::SERVICE_UNAVAILABLE => 'service-unavailable',
-            default => 'server-error',
-        };
-    }
-
-    private function getStatusCodeFromType(string $type): ?int
-    {
-        return match ($type) {
-            'not-found' => HttpStatusCode::NOT_FOUND,
-            'not-allowed' => HttpStatusCode::METHOD_NOT_ALLOWED,
-            'unauthorized' => HttpStatusCode::UNAUTHORIZED,
-            'forbidden' => HttpStatusCode::FORBIDDEN,
-            'server-error' => HttpStatusCode::INTERNAL_SERVER_ERROR,
-            'bad-request' => HttpStatusCode::BAD_REQUEST,
-            'validation-error' => HttpStatusCode::UNPROCESSABLE_ENTITY,
-            'csrf-error' => HttpStatusCode::PAGE_EXPIRED,
-            default => null,
-        };
     }
 }

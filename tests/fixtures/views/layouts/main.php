@@ -1,0 +1,1 @@
+<title><?= Fluxor\Core\View::yield("title") ?></title><main><?= Fluxor\Core\View::yield("content") ?></main><?= $name ?>

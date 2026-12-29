@@ -1,0 +1,1 @@
+<?php Fluxor\Core\View::extend("layouts/main"); Fluxor\Core\View::section("title", "T"); ?>Hi <?= Fluxor\Core\View::e($name) ?>

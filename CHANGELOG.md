@@ -32,6 +32,7 @@ All notable changes to Fluxor Core will be documented in this file.
 - The route cache is not used when `APP_ENV=development`.
 - Error handler files (`not-found.php`, `404.php`...) are no longer reachable as routes, unless they declare Flow handlers.
 - Variables set in the server environment take precedence over dotenv files, and `APP_ENV` read from a dotenv file now selects the environment-specific one.
+- Errors raised in route handlers and in the router now go through one handler: JSON clients get JSON for 5xx too, the development error page is HTML in browsers, and error handler files may return a string or array (sent with the error's status).
 - Dotenv values are cast to numbers only when that is lossless: `007` and `1.50` stay strings.
 
 **Upgrading:** run `composer clear-router-cache` once, since cached route tables predate these rules.

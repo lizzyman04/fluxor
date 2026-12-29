@@ -5,6 +5,9 @@ namespace Fluxor\Core\Http;
 use Fluxor\Core\View;
 use Fluxor\Exceptions\NotFoundException;
 
+/**
+ * @phpstan-consistent-constructor Subclasses are created through new static().
+ */
 class Response
 {
     /** @var mixed|null */

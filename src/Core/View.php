@@ -13,6 +13,7 @@ class View
     private static array $stacks = [];
     private static string $currentSection = '';
     private static bool $sectionStarted = false;
+    /** @var list<string> */
     private static array $extendedLayouts = [];
     private static ?App $app = null;
     private static array $currentData = [];
@@ -62,26 +63,21 @@ class View
 
             $contentBefore = self::$sections['content'] ?? null;
 
-            \extract($allData, EXTR_SKIP);
-
-            \ob_start();
             try {
-                include $viewFile;
+                $content = self::capture($viewFile, $allData);
             } catch (\Throwable $e) {
-                \ob_end_clean();
                 self::$currentData     = $previousData;
                 self::$extendedLayouts = $previousLayouts;
                 throw new AppException("View rendering failed: {$e->getMessage()} in {$view}", 0, $e);
             }
-            $content = \ob_get_clean();
 
             $contentAfter = self::$sections['content'] ?? null;
             $layoutContent = ($contentAfter !== null && $contentAfter !== $contentBefore)
                 ? $contentAfter
                 : $content;
 
-            while (!empty(self::$extendedLayouts)) {
-                $layout = \array_shift(self::$extendedLayouts);
+            // The included view may have registered layouts through extend().
+            while (($layout = \array_shift(self::$extendedLayouts)) !== null) {
                 self::$sections['content'] = $layoutContent;
                 $layoutContent = self::render($layout, $allData);
             }
@@ -97,6 +93,26 @@ class View
             \error_log("[Fluxor View Error] {$e->getMessage()} in {$e->getFile()}:{$e->getLine()}");
             return '<h1>View Error</h1><p>Something went wrong rendering the view.</p>';
         }
+    }
+
+    /**
+     * Include a view in a scope holding only its data, and return its output.
+     *
+     * @phpstan-impure The view may call extend(), section() or push().
+     */
+    private static function capture(string $__file, array $__data): string
+    {
+        \extract($__data, EXTR_SKIP);
+
+        \ob_start();
+        try {
+            include $__file;
+        } catch (\Throwable $e) {
+            \ob_end_clean();
+            throw $e;
+        }
+
+        return (string) \ob_get_clean();
     }
 
     public static function section(string $name, ?string $content = null): void
